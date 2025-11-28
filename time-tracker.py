@@ -1,0 +1,318 @@
+import tkinter as tk
+import time
+import json
+import os
+from datetime import timedelta, date
+
+class TimeTrackerApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Time Tracker")
+        # Increase height to accommodate the heatmap
+        self.root.geometry("350x550") 
+        self.root.resizable(False, False)
+        self.root.configure(bg="#f0f0f0")
+
+        # State variables
+        self.running = False
+        self.start_timestamp = None
+        self.total_accumulated_seconds = 0.0
+        self.data_file = "time_log.json"
+        self.daily_history = {} # Stores 14 days of data for the heatmap
+        
+        # Styles
+        self.bg_color = "#f0f0f0"
+        self.accent_color = "#3498db" # Blue
+        self.text_color = "#2c3e50"
+        self.font_main = ("Helvetica", 48, "bold")
+        self.font_sub = ("Helvetica", 12)
+        self.font_label = ("Helvetica", 10, "bold")
+        
+        # Load all necessary data before setting up UI
+        self.load_daily_total()
+        self.load_history()
+
+        self.setup_ui()
+        self.draw_heatmap() # Draw the visualization on startup
+
+    def setup_ui(self):
+        # Container for vertical centering
+        container = tk.Frame(self.root, bg=self.bg_color)
+        container.pack(expand=True, fill="both", padx=20, pady=10)
+        
+        # Frame to hold the 2x7 grid of squares
+        self.heatmap_frame = tk.Frame(container, bg=self.bg_color)
+        self.heatmap_frame.pack(pady=(0, 20), fill="x")
+
+        # --- Total Time Section ---
+        tk.Label(
+            container, 
+            text="TOTAL TIME TODAY", 
+            bg=self.bg_color, 
+            fg="#7f8c8d", 
+            font=self.font_label
+        ).pack(pady=(20, 5))
+
+        self.lbl_total_time = tk.Label(
+            container, 
+            text=self.format_time(self.total_accumulated_seconds), 
+            bg=self.bg_color, 
+            fg=self.text_color, 
+            font=("Helvetica", 32, "bold")
+        )
+        self.lbl_total_time.pack(pady=(0, 30))
+
+        # --- Divider ---
+        tk.Frame(container, height=2, bg="#e0e0e0").pack(fill="x", pady=10)
+
+        # --- Current Session Section ---
+        tk.Label(
+            container, 
+            text="CURRENT SESSION", 
+            bg=self.bg_color, 
+            fg="#7f8c8d", 
+            font=self.font_label
+        ).pack(pady=(30, 5))
+
+        self.lbl_current_time = tk.Label(
+            container, 
+            text="00:00:00", 
+            bg=self.bg_color, 
+            fg=self.accent_color, 
+            font=self.font_main
+        )
+        self.lbl_current_time.pack(pady=(0, 40))
+
+        # --- Buttons ---
+        btn_frame = tk.Frame(container, bg=self.bg_color)
+        btn_frame.pack(fill="x", pady=20)
+
+        self.btn_start = tk.Button(
+            btn_frame, 
+            text="START", 
+            command=self.start_timer,
+            bg="#2ecc71", 
+            fg="white", 
+            font=("Helvetica", 14, "bold"), 
+            bd=0, 
+            padx=20, 
+            pady=10,
+            activebackground="#27ae60",
+            activeforeground="white",
+            cursor="hand2"
+        )
+        self.btn_start.pack(side="left", expand=True, fill="x", padx=(0, 10))
+
+        self.btn_stop = tk.Button(
+            btn_frame, 
+            text="STOP", 
+            command=self.stop_timer,
+            bg="#e74c3c", 
+            fg="white", 
+            font=("Helvetica", 14, "bold"), 
+            bd=0, 
+            padx=20, 
+            pady=10,
+            activebackground="#c0392b",
+            activeforeground="white",
+            state="disabled",
+            cursor="arrow"
+        )
+        self.btn_stop.pack(side="right", expand=True, fill="x", padx=(10, 0))
+
+    def format_time(self, seconds):
+        # Convert seconds to a formatted string HH:MM:SS
+        return str(timedelta(seconds=int(seconds)))
+
+    def get_today_str(self):
+        return str(date.today())
+        
+    def get_last_14_days(self):
+        # Returns a list of date strings for the last 14 days, including today
+        dates = []
+        for i in range(14):
+            day = date.today() - timedelta(days=13 - i)
+            dates.append(str(day))
+        return dates
+
+    def load_history(self):
+        # Load all history from the JSON file
+        if os.path.exists(self.data_file):
+            try:
+                with open(self.data_file, "r") as f:
+                    history = json.load(f)
+                    # Filter history to only include the last 14 days
+                    self.daily_history = {
+                        d: history.get(d, 0.0) 
+                        for d in self.get_last_14_days()
+                    }
+            except (json.JSONDecodeError, ValueError):
+                self.daily_history = {}
+
+    def load_daily_total(self):
+        # Load only today's total for the main display
+        if os.path.exists(self.data_file):
+            try:
+                with open(self.data_file, "r") as f:
+                    history = json.load(f)
+                    self.total_accumulated_seconds = history.get(self.get_today_str(), 0.0)
+            except (json.JSONDecodeError, ValueError):
+                self.total_accumulated_seconds = 0.0
+
+    def save_daily_total(self):
+        # Read existing file first to preserve history of other days
+        history = {}
+        if os.path.exists(self.data_file):
+            try:
+                with open(self.data_file, "r") as f:
+                    history = json.load(f)
+            except (json.JSONDecodeError, ValueError):
+                history = {}
+
+        # Update today's entry
+        history[self.get_today_str()] = self.total_accumulated_seconds
+
+        # Write back to file
+        with open(self.data_file, "w") as f:
+            json.dump(history, f, indent=4)
+            
+    def calculate_color(self, seconds):
+        # Cap max time at 8 hours (28800 seconds)
+        MAX_SECONDS = 8 * 3600
+        
+        # Interpolation factor (0.0 to 1.0)
+        intensity = min(seconds / MAX_SECONDS, 1.0)
+        
+        # White color components (R, G, B)
+        R0, G0, B0 = 255, 255, 255
+        # Deep Blue color components (e.g., #1d4ed8 / indigo-700)
+        Rf, Gf, Bf = 29, 78, 216
+        
+        # Interpolate each component
+        R = int(R0 - intensity * (R0 - Rf))
+        G = int(G0 - intensity * (G0 - Gf))
+        B = int(B0 - intensity * (B0 - Bf))
+        
+        # Convert to hexadecimal color string
+        return f'#{R:02x}{G:02x}{B:02x}'
+
+    def draw_heatmap(self):
+        # Clear existing widgets
+        for widget in self.heatmap_frame.winfo_children():
+            widget.destroy()
+
+        # Get the list of dates for the last 14 days
+        dates = self.get_last_14_days()
+        
+        # Day names for display
+        day_names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+        
+        # Helper function to display time on hover
+        def show_tooltip(event, time_spent):
+            text = f"{time_spent} hours"
+            self.tooltip_text.set(text)
+
+        # Add day name labels (Sunday to Saturday for context)
+        # Note: Tkinter grid is 1-based for columns, Python index 0-based
+        for i, name in enumerate(day_names):
+            tk.Label(self.heatmap_frame, text=name, bg=self.bg_color, fg="#7f8c8d", font=("Helvetica", 8)).grid(row=0, column=i+1, padx=2)
+
+        # Draw the 14 squares
+        for i, date_str in enumerate(dates):
+            seconds = self.daily_history.get(date_str, 0.0)
+            color = self.calculate_color(seconds)
+            
+            # Day of the week (Monday=0, Sunday=6)
+            date_obj = date.fromisoformat(date_str)
+            weekday_index = date_obj.weekday() # 0=Mon, 6=Sun
+            
+            # We want Mo-Sun layout. Row 1 is Mon-Sun, Row 2 is Mon-Sun
+            # Column is weekday_index + 1 (since 0 is the row label)
+            # Row is determined by which 7-day period it falls into (1 or 2)
+            
+            # The dates array is ordered 14 days ago up to today.
+            # We want to display them chronologically, two rows of 7.
+            
+            # Calculate grid position:
+            col = (i % 7) + 1 # 1 to 7
+            row = (i // 7) + 1 # 1 or 2 (start after day name labels)
+            
+            # Create a small square label
+            square = tk.Label(
+                self.heatmap_frame, 
+                width=2, 
+                height=1, 
+                bg=color, 
+                relief="raised",
+                bd=1
+            )
+            square.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
+            
+            # Optional: Add small day number inside the square
+            day_num = date_obj.day
+            square.config(text=str(day_num), font=("Helvetica", 6), fg="#ffffff" if seconds > 3600 else "#333333")
+            
+            # Bind hover events to show tooltip
+            hours = self.format_time(seconds)
+            square.bind("<Enter>", lambda e, h=hours: self.tooltip_text.set(f"{date_obj.strftime('%b %d')}: {h}"))
+            square.bind("<Leave>", lambda e: self.tooltip_text.set("Hover over a square to see time."))
+            
+        # Add a placeholder label for tooltips below the heatmap
+        self.tooltip_text = tk.StringVar(value="Hover over a square to see time.")
+        tk.Label(
+            self.heatmap_frame, 
+            textvariable=self.tooltip_text, 
+            bg=self.bg_color, 
+            fg="#7f8c8d", 
+            font=("Helvetica", 8)
+        ).grid(row=3, column=1, columnspan=7, pady=(5, 0))
+
+
+    def start_timer(self):
+        if not self.running:
+            self.running = True
+            self.start_timestamp = time.time()
+            
+            # Update button states
+            self.btn_start.config(state="disabled", bg="#95a5a6", cursor="arrow")
+            self.btn_stop.config(state="normal", bg="#e74c3c", cursor="hand2")
+            
+            self.update_clock()
+
+    def stop_timer(self):
+        if self.running:
+            self.running = False
+            
+            # Calculate final session duration
+            session_duration = time.time() - self.start_timestamp
+            self.total_accumulated_seconds += session_duration
+            
+            # Save to file
+            self.save_daily_total()
+            
+            # Reload history and redraw heatmap to reflect the update
+            self.load_history()
+            self.draw_heatmap()
+            
+            # Update Total Display
+            self.lbl_total_time.config(text=self.format_time(self.total_accumulated_seconds))
+            
+            # Reset Current Display
+            self.lbl_current_time.config(text="00:00:00")
+            
+            # Update button states
+            self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
+            self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
+
+    def update_clock(self):
+        if self.running:
+            elapsed = time.time() - self.start_timestamp
+            self.lbl_current_time.config(text=self.format_time(elapsed))
+            
+            # Schedule next update in 100ms (0.1s)
+            self.root.after(100, self.update_clock)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = TimeTrackerApp(root)
+    root.mainloop()
