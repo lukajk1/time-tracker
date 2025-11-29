@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import ttk
 import time
 import json
 import os
@@ -10,7 +11,7 @@ class TimeTrackerApp:
         self.root = root
         self.root.title("Time Tracker")
         # Increase height to accommodate the heatmap and new total time label
-        self.root.geometry("350x650")
+        self.root.geometry("350x550")
         self.root.resizable(False, False)
         self.root.configure(bg="#f0f0f0")
 
@@ -25,7 +26,7 @@ class TimeTrackerApp:
         
         # Styles
         self.bg_color = "#f0f0f0"
-        self.accent_color = "#3498db" # Blue
+        self.accent_color = "#487ad7" # Blue
         self.text_color = "#2c3e50"
         self.font_main = ("Helvetica", 30, "bold") # used by current time of session 
         self.font_sub = ("Helvetica", 12)
@@ -64,35 +65,28 @@ class TimeTrackerApp:
         # --- Total Time Today Section ---
         tk.Label(
             container, 
-            text="TOTAL TIME TODAY", 
+            text="Total Time Today", 
             bg=self.bg_color, 
             fg="#7f8c8d", 
             font=self.font_label
-        ).pack(pady=(20, 5))
+        ).pack(pady=(10, 5))
 
         self.lbl_total_time = tk.Label(
             container, 
             text=self.format_time(self.total_accumulated_seconds), 
             bg=self.bg_color, 
             fg=self.text_color, 
-            font=("Helvetica", 32, "bold")
+            font=("Helvetica", 28, "bold")
         )
         self.lbl_total_time.pack(pady=(0, 10)) # Reduced pady for new reset button placement
         
         # --- Reset Button ---
-        self.btn_reset_today = tk.Button(
+        self.btn_reset_today = ttk.Button(
             container, 
             text="Reset Today's Log", 
             command=self.reset_today,
-            bg="#717171",
-            fg="white", 
-            font=("Helvetica", 8, "bold"), 
-            bd=0, 
-            padx=10, 
-            pady=5,
-            activebackground="#717171",
-            activeforeground="white",
-            cursor="hand2"
+            state="disabled",
+            padding=(20, 4)
         )
         self.btn_reset_today.pack(pady=(0, 20)) # Always pack it
         
@@ -102,11 +96,11 @@ class TimeTrackerApp:
         # --- Current Session Section ---
         tk.Label(
             container, 
-            text="CURRENT SESSION", 
+            text="Current Session", 
             bg=self.bg_color, 
             fg="#7f8c8d", 
             font=self.font_label
-        ).pack(pady=(30, 5))
+        ).pack(pady=(10, 5))
 
         self.lbl_current_time = tk.Label(
             container, 
@@ -121,56 +115,32 @@ class TimeTrackerApp:
         btn_frame = tk.Frame(container, bg=self.bg_color)
         btn_frame.pack(fill="x", pady=(0, 10))
 
-        self.btn_start = tk.Button(
+        self.btn_start = ttk.Button(
             btn_frame, 
-            text="START", 
+            text="Start", 
             command=self.start_timer,
-            bg="#2ecc71", 
-            fg="white", 
-            font=("Helvetica", 14, "bold"), 
-            bd=0, 
-            padx=20, 
-            pady=10,
-            activebackground="#27ae60",
-            activeforeground="white",
-            cursor="hand2"
+            padding=(0, 8)
         )
-        self.btn_start.pack(side="left", expand=True, fill="x", padx=(0, 10))
+        self.btn_start.pack(side="left", expand=True, fill="x", padx=(0, 5))
 
-        self.btn_stop = tk.Button(
+        self.btn_stop = ttk.Button(
             btn_frame, 
-            text="STOP", 
+            text="Stop", 
             command=self.stop_timer,
-            bg="#e74c3c", 
-            fg="white", 
-            font=("Helvetica", 14, "bold"), 
-            bd=0, 
-            padx=20, 
-            pady=10,
-            activebackground="#c0392b",
-            activeforeground="white",
             state="disabled",
-            cursor="arrow"
+            padding=(0, 8)
         )
-        self.btn_stop.pack(side="right", expand=True, fill="x", padx=(10, 0))
+        self.btn_stop.pack(side="right", expand=True, fill="x", padx=(5, 0))
 
         # --- Cancel Button (New) ---
-        self.btn_cancel = tk.Button(
+        self.btn_cancel = ttk.Button(
             container, 
-            text="CANCEL SESSION", 
+            text="Cancel Session", 
             command=self.cancel_session,
-            bg="#f39c12", # Orange color for warning/cancel
-            fg="white", 
-            font=("Helvetica", 10, "bold"), 
-            bd=0, 
-            padx=15, 
-            pady=8,
-            activebackground="#e67e22",
-            activeforeground="white",
             state="disabled",
-            cursor="arrow"
+            padding=(0, 8)
         )
-        self.btn_cancel.pack(fill="x", pady=(10, 20))
+        self.btn_cancel.pack(fill="x", pady=(5, 20))
         
         # Initialize the state of the reset and cancel buttons
         self._update_reset_button_state()
@@ -243,13 +213,13 @@ class TimeTrackerApp:
             
     def calculate_color(self, seconds):
         # Cap max time, convert from hours to seconds
-        MAX_SECONDS = 6.5 * 3600
+        MAX_SECONDS = 6 * 3600
         
         # Interpolation factor (0.0 to 1.0)
         intensity = min(seconds / MAX_SECONDS, 1.0)
         
         # White color components (R, G, B)
-        R0, G0, B0 = 255, 255, 255
+        R0, G0, B0 = 230, 230, 230 # Light Gray/Off-white base color
         # Deep Blue color components (e.g., #1d4ed8 / indigo-700)
         Rf, Gf, Bf = 29, 78, 216
         
@@ -266,17 +236,21 @@ class TimeTrackerApp:
         for widget in self.heatmap_frame.winfo_children():
             widget.destroy()
 
+        # Configure columns to expand equally (7 days + 1 extra column for padding/alignment)
+        # We need 7 columns for the days (1 through 7)
+        for i in range(1, 8):
+            self.heatmap_frame.grid_columnconfigure(i, weight=1)
+        
         # Get the list of dates for the last 14 days
         dates = self.get_last_14_days()
-        
-        # Day names for display
-        day_names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-        
-        # Add day name labels
-        for i, name in enumerate(day_names):
-            tk.Label(self.heatmap_frame, text=name, bg=self.bg_color, fg="#7f8c8d", font=("Helvetica", 8)).grid(row=0, column=i+1, padx=2)
+    
 
-        # Draw the 14 squares
+        # Initialize the tooltip text with today's date and total
+        today_date_obj = date.fromisoformat(self.get_today_str())
+        today_time = self.format_time(self.total_accumulated_seconds)
+        self.tooltip_text = tk.StringVar(value=f"{today_date_obj.strftime('%b %d')} (Today): {today_time}")
+        
+        # Draw the 14 squares (Rows 1 and 2)
         for i, date_str in enumerate(dates):
             seconds = self.daily_history.get(date_str, 0.0)
             color = self.calculate_color(seconds)
@@ -291,52 +265,58 @@ class TimeTrackerApp:
             # Create a small square label
             square = tk.Label(
                 self.heatmap_frame, 
-                width=2, 
+                width=1,                  # Set width to minimum for dynamic sizing
                 height=1, 
                 bg=color, 
-                relief="raised",
-                bd=1
+                relief="flat",            # Changed from 'raised' to 'flat' for seamless look
+                bd=0                      # Removed border
             )
-            square.grid(row=row, column=col, padx=2, pady=2, sticky="nsew")
+            # The key change is padx=0 and pady=0
+            square.grid(row=row, column=col, padx=0, pady=0, sticky="nsew") 
             
             # Optional: Add small day number inside the square
-            day_num = date_obj.day
-            square.config(text=str(day_num), font=("Helvetica", 6), fg="#ffffff" if seconds > 3600 else "#333333")
+            #day_num = date_obj.day
+            #square.config(text=str(day_num), font=("Helvetica", 6, "bold"), fg="#ffffff" if seconds > 3600 else "#333333")
             
-            # Bind hover events to show tooltip
+            # Bind hover events to show tooltip (original logic preserved)
             hours_mins_secs = self.format_time(seconds)
-            square.bind("<Enter>", lambda e, h=hours_mins_secs, d=date_obj: self.tooltip_text.set(f"{d.strftime('%b %d')}: {h}"))
-            square.bind("<Leave>", lambda e: self.tooltip_text.set("Hover over a square to see time."))
             
-        # Add a placeholder label for tooltips below the heatmap
-        self.tooltip_text = tk.StringVar(value="Hover over a square to see time.")
+            tooltip_date_str = f"{date_obj.strftime('%A, %b %d')}"
+            if date_str == self.get_today_str():
+                tooltip_date_str += " (Today)"
+            
+            # Set the Enter and Leave bindings
+            square.bind("<Enter>", lambda e, h=hours_mins_secs, d=tooltip_date_str: self.tooltip_text.set(f"{d}: {h}"))
+            square.bind("<Leave>", lambda e: self.tooltip_text.set(f"{today_date_obj.strftime('%b %d')} (Today): {today_time}")) 
+            
+        # Add the placeholder label for tooltips below the heatmap
         tk.Label(
             self.heatmap_frame, 
             textvariable=self.tooltip_text, 
             bg=self.bg_color, 
             fg="#7f8c8d", 
             font=("Helvetica", 8)
-        ).grid(row=3, column=1, columnspan=7, pady=(5, 0))
+        ).grid(row=3, column=1, columnspan=7, pady=(5, 0)) # Spanning 7 columns
 
     def _update_reset_button_state(self):
         """Enable/disable the reset button based on today's accumulated time."""
         if self.total_accumulated_seconds > 0:
-            self.btn_reset_today.config(state="normal", bg="#f39c12", cursor="hand2")
+            self.btn_reset_today.config(state="normal")
         else:
-            self.btn_reset_today.config(state="disabled", bg="#cccccc", cursor="arrow")
+            self.btn_reset_today.config(state="disabled")
             
     def _update_session_buttons_state(self):
         """Enable/disable start, stop, and cancel buttons based on session state."""
         if self.running:
             # Running state
-            self.btn_start.config(state="disabled", bg="#95a5a6", cursor="arrow")
-            self.btn_stop.config(state="normal", bg="#e74c3c", cursor="hand2")
-            self.btn_cancel.config(state="normal", bg="#f39c12", cursor="hand2")
+            self.btn_start.config(state="disabled")
+            self.btn_stop.config(state="normal")
+            self.btn_cancel.config(state="normal")
         else:
             # Stopped state
-            self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
-            self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
-            self.btn_cancel.config(state="disabled", bg="#cccccc", cursor="arrow")
+            self.btn_start.config(state="normal")
+            self.btn_stop.config(state="disabled")
+            self.btn_cancel.config(state="disabled")
 
     def reset_today(self):
         """Resets today's accumulated time after a confirmation."""
@@ -479,10 +459,6 @@ class TimeTrackerApp:
                 time_in_old_day = midnight_old_day - self.start_timestamp
                 
                 # 2. Add the time_in_old_day to the old date's total and save
-                # We need to load the *old* daily total first to add to it.
-                # Note: The original code's logic here was adding the session time *plus* the old daily total, 
-                # which would double-count. It is corrected in stop_timer, but since the timer is running here,
-                # we just need to log the time until midnight and reset the counter for the new day.
                 self._update_daily_total(self.today_date_str, time_in_old_day)
                 
                 # 3. Reset state for the NEW day
