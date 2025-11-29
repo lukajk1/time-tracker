@@ -8,8 +8,8 @@ class TimeTrackerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Time Tracker")
-        # Increase height to accommodate the heatmap
-        self.root.geometry("350x550") 
+        # Increase height to accommodate the heatmap and new total time label
+        self.root.geometry("350x600") 
         self.root.resizable(False, False)
         self.root.configure(bg="#f0f0f0")
 
@@ -19,6 +19,7 @@ class TimeTrackerApp:
         self.total_accumulated_seconds = 0.0
         self.data_file = "time_log.json"
         self.daily_history = {} # Stores 14 days of data for the heatmap
+        self.grand_total_seconds = 0.0 # New variable for the grand total
         
         # Styles
         self.bg_color = "#f0f0f0"
@@ -31,6 +32,7 @@ class TimeTrackerApp:
         # Load all necessary data before setting up UI
         self.load_daily_total()
         self.load_history()
+        self.calculate_grand_total() # Calculate the new total
 
         self.setup_ui()
         self.draw_heatmap() # Draw the visualization on startup
@@ -44,7 +46,20 @@ class TimeTrackerApp:
         self.heatmap_frame = tk.Frame(container, bg=self.bg_color)
         self.heatmap_frame.pack(pady=(0, 20), fill="x")
 
-        # --- Total Time Section ---
+        # --- Grand Total Time Section (New) ---
+        self.lbl_grand_total = tk.Label(
+            container, 
+            text=self.format_grand_total(self.grand_total_seconds), 
+            bg=self.bg_color, 
+            fg=self.accent_color, 
+            font=("Helvetica", 10)
+        )
+        self.lbl_grand_total.pack(pady=(5, 10))
+        
+        # --- Divider ---
+        tk.Frame(container, height=2, bg="#e0e0e0").pack(fill="x", pady=10)
+        
+        # --- Total Time Today Section ---
         tk.Label(
             container, 
             text="TOTAL TIME TODAY", 
@@ -123,6 +138,17 @@ class TimeTrackerApp:
     def format_time(self, seconds):
         # Convert seconds to a formatted string HH:MM:SS
         return str(timedelta(seconds=int(seconds)))
+        
+    def format_grand_total(self, total_seconds):
+        # Format total time as "Xd Yh Zm (A hours)"
+        days = int(total_seconds // (3600 * 24))
+        remaining_seconds = total_seconds % (3600 * 24)
+        hours = int(remaining_seconds // 3600)
+        minutes = int((remaining_seconds % 3600) // 60)
+        
+        fractional_minutes = round(minutes / 60, 1)
+        
+        return f"Total Time Logged: {days}d {hours}h {minutes}m ({hours + fractional_minutes}h)"
 
     def get_today_str(self):
         return str(date.today())
@@ -135,39 +161,39 @@ class TimeTrackerApp:
             dates.append(str(day))
         return dates
 
-    def load_history(self):
-        # Load all history from the JSON file
+    def load_full_history(self):
+        # Load the complete history from the JSON file
         if os.path.exists(self.data_file):
             try:
                 with open(self.data_file, "r") as f:
-                    history = json.load(f)
-                    # Filter history to only include the last 14 days
-                    self.daily_history = {
-                        d: history.get(d, 0.0) 
-                        for d in self.get_last_14_days()
-                    }
+                    return json.load(f)
             except (json.JSONDecodeError, ValueError):
-                self.daily_history = {}
+                return {}
+        return {}
+
+    def calculate_grand_total(self):
+        # Sums up all the time entries in the log file
+        history = self.load_full_history()
+        self.grand_total_seconds = sum(history.values())
+        
+    def load_history(self):
+        # Load history for the heatmap (last 14 days)
+        history = self.load_full_history()
+        
+        # Filter history to only include the last 14 days
+        self.daily_history = {
+            d: history.get(d, 0.0) 
+            for d in self.get_last_14_days()
+        }
 
     def load_daily_total(self):
         # Load only today's total for the main display
-        if os.path.exists(self.data_file):
-            try:
-                with open(self.data_file, "r") as f:
-                    history = json.load(f)
-                    self.total_accumulated_seconds = history.get(self.get_today_str(), 0.0)
-            except (json.JSONDecodeError, ValueError):
-                self.total_accumulated_seconds = 0.0
+        history = self.load_full_history()
+        self.total_accumulated_seconds = history.get(self.get_today_str(), 0.0)
 
     def save_daily_total(self):
         # Read existing file first to preserve history of other days
-        history = {}
-        if os.path.exists(self.data_file):
-            try:
-                with open(self.data_file, "r") as f:
-                    history = json.load(f)
-            except (json.JSONDecodeError, ValueError):
-                history = {}
+        history = self.load_full_history()
 
         # Update today's entry
         history[self.get_today_str()] = self.total_accumulated_seconds
@@ -207,13 +233,7 @@ class TimeTrackerApp:
         # Day names for display
         day_names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
         
-        # Helper function to display time on hover
-        def show_tooltip(event, time_spent):
-            text = f"{time_spent} hours"
-            self.tooltip_text.set(text)
-
-        # Add day name labels (Sunday to Saturday for context)
-        # Note: Tkinter grid is 1-based for columns, Python index 0-based
+        # Add day name labels
         for i, name in enumerate(day_names):
             tk.Label(self.heatmap_frame, text=name, bg=self.bg_color, fg="#7f8c8d", font=("Helvetica", 8)).grid(row=0, column=i+1, padx=2)
 
@@ -224,14 +244,6 @@ class TimeTrackerApp:
             
             # Day of the week (Monday=0, Sunday=6)
             date_obj = date.fromisoformat(date_str)
-            weekday_index = date_obj.weekday() # 0=Mon, 6=Sun
-            
-            # We want Mo-Sun layout. Row 1 is Mon-Sun, Row 2 is Mon-Sun
-            # Column is weekday_index + 1 (since 0 is the row label)
-            # Row is determined by which 7-day period it falls into (1 or 2)
-            
-            # The dates array is ordered 14 days ago up to today.
-            # We want to display them chronologically, two rows of 7.
             
             # Calculate grid position:
             col = (i % 7) + 1 # 1 to 7
@@ -253,8 +265,8 @@ class TimeTrackerApp:
             square.config(text=str(day_num), font=("Helvetica", 6), fg="#ffffff" if seconds > 3600 else "#333333")
             
             # Bind hover events to show tooltip
-            hours = self.format_time(seconds)
-            square.bind("<Enter>", lambda e, h=hours: self.tooltip_text.set(f"{date_obj.strftime('%b %d')}: {h}"))
+            hours_mins_secs = self.format_time(seconds)
+            square.bind("<Enter>", lambda e, h=hours_mins_secs, d=date_obj: self.tooltip_text.set(f"{d.strftime('%b %d')}: {h}"))
             square.bind("<Leave>", lambda e: self.tooltip_text.set("Hover over a square to see time."))
             
         # Add a placeholder label for tooltips below the heatmap
@@ -290,12 +302,14 @@ class TimeTrackerApp:
             # Save to file
             self.save_daily_total()
             
-            # Reload history and redraw heatmap to reflect the update
-            self.load_history()
+            # Recalculate and update all displays
+            self.load_history() # Reload history for heatmap
+            self.calculate_grand_total() # Recalculate grand total
             self.draw_heatmap()
             
-            # Update Total Display
+            # Update Total Displays
             self.lbl_total_time.config(text=self.format_time(self.total_accumulated_seconds))
+            self.lbl_grand_total.config(text=self.format_grand_total(self.grand_total_seconds))
             
             # Reset Current Display
             self.lbl_current_time.config(text="00:00:00")
