@@ -2,6 +2,7 @@ import tkinter as tk
 import time
 import json
 import os
+import tkinter.messagebox # Added for confirmation dialog
 from datetime import timedelta, date, datetime
 
 class TimeTrackerApp:
@@ -76,8 +77,25 @@ class TimeTrackerApp:
             fg=self.text_color, 
             font=("Helvetica", 32, "bold")
         )
-        self.lbl_total_time.pack(pady=(0, 30))
-
+        self.lbl_total_time.pack(pady=(0, 10)) # Reduced pady for new reset button placement
+        
+        # --- Reset Button ---
+        self.btn_reset_today = tk.Button(
+            container, 
+            text="Reset Today's Log", 
+            command=self.reset_today,
+            bg="#717171",
+            fg="white", 
+            font=("Helvetica", 8, "bold"), 
+            bd=0, 
+            padx=10, 
+            pady=5,
+            activebackground="#717171",
+            activeforeground="white",
+            cursor="hand2"
+        )
+        self.btn_reset_today.pack(pady=(0, 20)) # Always pack it
+        
         # --- Divider ---
         tk.Frame(container, height=2, bg="#e0e0e0").pack(fill="x", pady=10)
 
@@ -135,6 +153,9 @@ class TimeTrackerApp:
             cursor="arrow"
         )
         self.btn_stop.pack(side="right", expand=True, fill="x", padx=(10, 0))
+        
+        # Initialize the state of the new reset button
+        self._update_reset_button_state()
 
     def format_time(self, seconds):
         # Convert seconds to a formatted string HH:MM:SS
@@ -151,7 +172,7 @@ class TimeTrackerApp:
         # Note: fractional_minutes is used to calculate the decimal component of the remaining minutes
         fractional_minutes = round(minutes / 60, 1)
         
-        return f"Total Time Logged: {days}d {hours}h {minutes}m ({hours + fractional_minutes}h)"
+        return f"Total Time Logged: {days}d {hours}h {minutes}m ({round(total_seconds / 3600, 2)}h)" # Used full seconds for more accurate decimal hours
 
     def get_today_str(self):
         return str(date.today())
@@ -212,9 +233,9 @@ class TimeTrackerApp:
         # Interpolation factor (0.0 to 1.0)
         intensity = min(seconds / MAX_SECONDS, 1.0)
         
-        # White color 
+        # White color components (R, G, B)
         R0, G0, B0 = 255, 255, 255
-        # Deep Blue color 
+        # Deep Blue color components (e.g., #1d4ed8 / indigo-700)
         Rf, Gf, Bf = 29, 78, 216
         
         # Interpolate each component
@@ -282,6 +303,44 @@ class TimeTrackerApp:
             font=("Helvetica", 8)
         ).grid(row=3, column=1, columnspan=7, pady=(5, 0))
 
+    def _update_reset_button_state(self):
+        """Enable/disable the reset button based on today's accumulated time."""
+        if self.total_accumulated_seconds > 0:
+            self.btn_reset_today.config(state="normal", bg="#f39c12", cursor="hand2")
+        else:
+            self.btn_reset_today.config(state="disabled", bg="#cccccc", cursor="arrow")
+            
+    def reset_today(self):
+        """Resets today's accumulated time after a confirmation."""
+        # Check if there is anything to reset
+        if self.total_accumulated_seconds <= 0:
+            return
+
+        # Use Tkinter messagebox for confirmation
+        confirm = tkinter.messagebox.askyesno(
+            "Confirm Reset",
+            f"Are you sure you want to permanently reset the total time logged for TODAY ({self.format_time(self.total_accumulated_seconds)})? This action cannot be undone."
+        )
+
+        if confirm:
+            # 1. Reset the internal state for today
+            self.total_accumulated_seconds = 0.0
+            
+            # 2. Update the log file (self.save_daily_total handles overwriting today's entry)
+            self.save_daily_total()
+            
+            # 3. Recalculate and update all displays
+            self.load_history() # Reload history for heatmap
+            self.calculate_grand_total() # Recalculate grand total
+            self.draw_heatmap()
+            
+            # Update Total Displays
+            self.lbl_total_time.config(text=self.format_time(self.total_accumulated_seconds))
+            self.lbl_grand_total.config(text=self.format_grand_total(self.grand_total_seconds))
+            
+            # 4. Update button states
+            self._update_reset_button_state()
+
 
     def start_timer(self):
         if not self.running:
@@ -345,6 +404,7 @@ class TimeTrackerApp:
             # Update button states
             self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
             self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
+            self._update_reset_button_state()
             
     def _update_daily_total(self, day_str, seconds_to_add):
         """Helper to safely add time to a specific day in the log."""
@@ -386,7 +446,7 @@ class TimeTrackerApp:
                 self.draw_heatmap()
                 self.lbl_total_time.config(text=self.format_time(self.total_accumulated_seconds))
                 self.lbl_grand_total.config(text=self.format_grand_total(self.grand_total_seconds))
-
+                self._update_reset_button_state() # Update reset button state
             
             # Schedule next update in 100ms (0.1s)
             self.root.after(100, self.update_clock)
