@@ -10,7 +10,7 @@ class TimeTrackerApp:
         self.root = root
         self.root.title("Time Tracker")
         # Increase height to accommodate the heatmap and new total time label
-        self.root.geometry("350x600") 
+        self.root.geometry("350x650")
         self.root.resizable(False, False)
         self.root.configure(bg="#f0f0f0")
 
@@ -115,11 +115,11 @@ class TimeTrackerApp:
             fg=self.accent_color, 
             font=self.font_main
         )
-        self.lbl_current_time.pack(pady=(0, 40))
+        self.lbl_current_time.pack(pady=(0, 20)) # Adjusted pady to make space for the new button
 
-        # --- Buttons ---
+        # --- Buttons (Start/Stop) ---
         btn_frame = tk.Frame(container, bg=self.bg_color)
-        btn_frame.pack(fill="x", pady=20)
+        btn_frame.pack(fill="x", pady=(0, 10))
 
         self.btn_start = tk.Button(
             btn_frame, 
@@ -153,8 +153,26 @@ class TimeTrackerApp:
             cursor="arrow"
         )
         self.btn_stop.pack(side="right", expand=True, fill="x", padx=(10, 0))
+
+        # --- Cancel Button (New) ---
+        self.btn_cancel = tk.Button(
+            container, 
+            text="CANCEL SESSION", 
+            command=self.cancel_session,
+            bg="#f39c12", # Orange color for warning/cancel
+            fg="white", 
+            font=("Helvetica", 10, "bold"), 
+            bd=0, 
+            padx=15, 
+            pady=8,
+            activebackground="#e67e22",
+            activeforeground="white",
+            state="disabled",
+            cursor="arrow"
+        )
+        self.btn_cancel.pack(fill="x", pady=(10, 20))
         
-        # Initialize the state of the new reset button
+        # Initialize the state of the reset and cancel buttons
         self._update_reset_button_state()
 
     def format_time(self, seconds):
@@ -169,9 +187,6 @@ class TimeTrackerApp:
         minutes = int((remaining_seconds % 3600) // 60)
         
         # Calculate total hours in decimal format (H.M)
-        # Note: fractional_minutes is used to calculate the decimal component of the remaining minutes
-        fractional_minutes = round(minutes / 60, 1)
-        
         return f"Total Time Logged: {days}d {hours}h {minutes}m ({round(total_seconds / 3600, 2)}h)" # Used full seconds for more accurate decimal hours
 
     def get_today_str(self):
@@ -227,8 +242,8 @@ class TimeTrackerApp:
             json.dump(history, f, indent=4)
             
     def calculate_color(self, seconds):
-        # Cap max time at 8 hours (28800 seconds)
-        MAX_SECONDS = 8 * 3600
+        # Cap max time, convert from hours to seconds
+        MAX_SECONDS = 6.5 * 3600
         
         # Interpolation factor (0.0 to 1.0)
         intensity = min(seconds / MAX_SECONDS, 1.0)
@@ -310,6 +325,19 @@ class TimeTrackerApp:
         else:
             self.btn_reset_today.config(state="disabled", bg="#cccccc", cursor="arrow")
             
+    def _update_session_buttons_state(self):
+        """Enable/disable start, stop, and cancel buttons based on session state."""
+        if self.running:
+            # Running state
+            self.btn_start.config(state="disabled", bg="#95a5a6", cursor="arrow")
+            self.btn_stop.config(state="normal", bg="#e74c3c", cursor="hand2")
+            self.btn_cancel.config(state="normal", bg="#f39c12", cursor="hand2")
+        else:
+            # Stopped state
+            self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
+            self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
+            self.btn_cancel.config(state="disabled", bg="#cccccc", cursor="arrow")
+
     def reset_today(self):
         """Resets today's accumulated time after a confirmation."""
         # Check if there is anything to reset
@@ -340,7 +368,29 @@ class TimeTrackerApp:
             
             # 4. Update button states
             self._update_reset_button_state()
+            
+    def cancel_session(self):
+        """Cancels the current running session, discarding the elapsed time."""
+        if not self.running:
+            return
 
+        # Use Tkinter messagebox for confirmation
+        elapsed_time = time.time() - self.start_timestamp
+        confirm = tkinter.messagebox.askyesno(
+            "Confirm Cancel Session",
+            f"Are you sure you want to cancel the current session of {self.format_time(elapsed_time)}?\n\nThis time will be completely discarded and WILL NOT be added to today's total."
+        )
+
+        if confirm:
+            # 1. Stop the running state without logging the time
+            self.running = False
+            self.start_timestamp = None
+            
+            # 2. Reset Current Display
+            self.lbl_current_time.config(text="00:00:00")
+            
+            # 3. Update button states
+            self._update_session_buttons_state() # Will re-enable START and disable STOP/CANCEL
 
     def start_timer(self):
         if not self.running:
@@ -349,8 +399,7 @@ class TimeTrackerApp:
             self.today_date_str = self.get_today_str() # Ensure we start with today's date
             
             # Update button states
-            self.btn_start.config(state="disabled", bg="#95a5a6", cursor="arrow")
-            self.btn_stop.config(state="normal", bg="#e74c3c", cursor="hand2")
+            self._update_session_buttons_state()
             
             self.update_clock()
 
@@ -402,8 +451,7 @@ class TimeTrackerApp:
             self.lbl_current_time.config(text="00:00:00")
             
             # Update button states
-            self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
-            self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
+            self._update_session_buttons_state()
             self._update_reset_button_state()
             
     def _update_daily_total(self, day_str, seconds_to_add):
@@ -432,8 +480,10 @@ class TimeTrackerApp:
                 
                 # 2. Add the time_in_old_day to the old date's total and save
                 # We need to load the *old* daily total first to add to it.
-                old_daily_total = self.total_accumulated_seconds + time_in_old_day
-                self._update_daily_total(self.today_date_str, old_daily_total)
+                # Note: The original code's logic here was adding the session time *plus* the old daily total, 
+                # which would double-count. It is corrected in stop_timer, but since the timer is running here,
+                # we just need to log the time until midnight and reset the counter for the new day.
+                self._update_daily_total(self.today_date_str, time_in_old_day)
                 
                 # 3. Reset state for the NEW day
                 self.today_date_str = current_day_str
