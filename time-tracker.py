@@ -2,7 +2,7 @@ import tkinter as tk
 import time
 import json
 import os
-from datetime import timedelta, date
+from datetime import timedelta, date, datetime
 
 class TimeTrackerApp:
     def __init__(self, root):
@@ -16,6 +16,7 @@ class TimeTrackerApp:
         # State variables
         self.running = False
         self.start_timestamp = None
+        self.today_date_str = self.get_today_str() # Store today's date string
         self.total_accumulated_seconds = 0.0
         self.data_file = "time_log.json"
         self.daily_history = {} # Stores 14 days of data for the heatmap
@@ -25,7 +26,7 @@ class TimeTrackerApp:
         self.bg_color = "#f0f0f0"
         self.accent_color = "#3498db" # Blue
         self.text_color = "#2c3e50"
-        self.font_main = ("Helvetica", 48, "bold")
+        self.font_main = ("Helvetica", 30, "bold") # used by current time of session 
         self.font_sub = ("Helvetica", 12)
         self.font_label = ("Helvetica", 10, "bold")
         
@@ -140,12 +141,14 @@ class TimeTrackerApp:
         return str(timedelta(seconds=int(seconds)))
         
     def format_grand_total(self, total_seconds):
-        # Format total time as "Xd Yh Zm (A hours)"
+        # Format total time as "Xd Yh Zm (A.B h)"
         days = int(total_seconds // (3600 * 24))
         remaining_seconds = total_seconds % (3600 * 24)
         hours = int(remaining_seconds // 3600)
         minutes = int((remaining_seconds % 3600) // 60)
         
+        # Calculate total hours in decimal format (H.M)
+        # Note: fractional_minutes is used to calculate the decimal component of the remaining minutes
         fractional_minutes = round(minutes / 60, 1)
         
         return f"Total Time Logged: {days}d {hours}h {minutes}m ({hours + fractional_minutes}h)"
@@ -209,9 +212,9 @@ class TimeTrackerApp:
         # Interpolation factor (0.0 to 1.0)
         intensity = min(seconds / MAX_SECONDS, 1.0)
         
-        # White color components (R, G, B)
+        # White color 
         R0, G0, B0 = 255, 255, 255
-        # Deep Blue color components (e.g., #1d4ed8 / indigo-700)
+        # Deep Blue color 
         Rf, Gf, Bf = 29, 78, 216
         
         # Interpolate each component
@@ -284,6 +287,7 @@ class TimeTrackerApp:
         if not self.running:
             self.running = True
             self.start_timestamp = time.time()
+            self.today_date_str = self.get_today_str() # Ensure we start with today's date
             
             # Update button states
             self.btn_start.config(state="disabled", bg="#95a5a6", cursor="arrow")
@@ -297,9 +301,33 @@ class TimeTrackerApp:
             
             # Calculate final session duration
             session_duration = time.time() - self.start_timestamp
-            self.total_accumulated_seconds += session_duration
             
-            # Save to file
+            # Check if the day rolled over during the session
+            current_day_str = self.get_today_str()
+            if self.today_date_str != current_day_str:
+                # If the timer started yesterday and stopped today, the time
+                # must be split between the two days.
+                
+                # Time until midnight (end of the start day)
+                midnight_today = datetime.strptime(current_day_str, '%Y-%m-%d')
+                time_until_midnight = midnight_today.timestamp() - self.start_timestamp
+                
+                # The rest of the time belongs to the new day
+                time_after_midnight = session_duration - time_until_midnight
+                
+                # Add time_until_midnight to the *old* date's total
+                self._update_daily_total(self.today_date_str, time_until_midnight)
+                
+                # Set today's accumulated total to the time since midnight
+                self.total_accumulated_seconds = time_after_midnight
+                
+                # Update the date variable
+                self.today_date_str = current_day_str
+            else:
+                # Normal stop: Add session duration to today's total
+                self.total_accumulated_seconds += session_duration
+            
+            # Save the final daily total (for today)
             self.save_daily_total()
             
             # Recalculate and update all displays
@@ -317,11 +345,48 @@ class TimeTrackerApp:
             # Update button states
             self.btn_start.config(state="normal", bg="#2ecc71", cursor="hand2")
             self.btn_stop.config(state="disabled", bg="#95a5a6", cursor="arrow")
-
+            
+    def _update_daily_total(self, day_str, seconds_to_add):
+        """Helper to safely add time to a specific day in the log."""
+        history = self.load_full_history()
+        current_total = history.get(day_str, 0.0)
+        history[day_str] = current_total + seconds_to_add
+        with open(self.data_file, "w") as f:
+            json.dump(history, f, indent=4)
+            
     def update_clock(self):
         if self.running:
-            elapsed = time.time() - self.start_timestamp
+            current_time = time.time()
+            elapsed = current_time - self.start_timestamp
             self.lbl_current_time.config(text=self.format_time(elapsed))
+            
+            # --- NEW DAY ROLLOVER CHECK ---
+            current_day_str = self.get_today_str()
+            
+            if current_day_str != self.today_date_str:
+                print(f"Day Rollover detected: {self.today_date_str} -> {current_day_str}")
+                
+                # 1. Calculate the time accumulated for the OLD day (time until midnight)
+                midnight_old_day = datetime.strptime(current_day_str, '%Y-%m-%d').timestamp()
+                time_in_old_day = midnight_old_day - self.start_timestamp
+                
+                # 2. Add the time_in_old_day to the old date's total and save
+                # We need to load the *old* daily total first to add to it.
+                old_daily_total = self.total_accumulated_seconds + time_in_old_day
+                self._update_daily_total(self.today_date_str, old_daily_total)
+                
+                # 3. Reset state for the NEW day
+                self.today_date_str = current_day_str
+                self.total_accumulated_seconds = 0.0 # Start fresh total for the new day
+                self.start_timestamp = midnight_old_day # Reset session start to midnight
+                
+                # 4. Update the UI displays immediately
+                self.load_history() # Reload history to update heatmap data
+                self.calculate_grand_total()
+                self.draw_heatmap()
+                self.lbl_total_time.config(text=self.format_time(self.total_accumulated_seconds))
+                self.lbl_grand_total.config(text=self.format_grand_total(self.grand_total_seconds))
+
             
             # Schedule next update in 100ms (0.1s)
             self.root.after(100, self.update_clock)

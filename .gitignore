@@ -1,6 +1,7 @@
 
 dist/
 build/
+dev/
 
 *.json
 *.spec
